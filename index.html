@@ -146,12 +146,35 @@
     .piece {
       z-index: 2;
       line-height: 1;
-      transition: transform 0.1s ease;
+      transition: transform 0.22s cubic-bezier(0.25, 0.85, 0.35, 1);
       filter: drop-shadow(0 2px 2px rgba(0,0,0,0.35));
+      will-change: transform;
+    }
+
+    .square.selected .piece {
+      transform: scale(1.1);
     }
 
     .piece.white { color: #ffffff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
     .piece.black { color: #1a1a1a; }
+
+    /* Bidak meluncur super lembut di atas papan */
+    .moving-piece {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(28px, 9.5vw, 48px);
+      line-height: 1;
+      z-index: 20;
+      pointer-events: none;
+      filter: drop-shadow(0 8px 14px rgba(0,0,0,0.38));
+      transition: transform 0.52s cubic-bezier(0.25, 0.85, 0.35, 1);
+      will-change: transform;
+    }
+
+    .moving-piece.white { color: #ffffff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+    .moving-piece.black { color: #1a1a1a; }
 
     .hint-dot {
       position: absolute;
@@ -305,11 +328,13 @@
     let soundEnabled = true;
     let audioCtx = null;
 
-    // Variabel untuk jeda berpikir AI
+    // Variabel untuk jeda berpikir AI & animasi
     let aiTimeout = null;
     let isAIThinking = false;
+    let isAnimating = false;
 
     const boardEl = document.getElementById('board');
+    const boardContainer = document.querySelector('.board-container');
     const statusText = document.getElementById('statusText');
     const checkText = document.getElementById('checkText');
     const turnDot = document.getElementById('turnDot');
@@ -381,6 +406,11 @@
       isAIThinking = false;
     }
 
+    function clearMovingClones() {
+      boardContainer.querySelectorAll('.moving-piece').forEach(el => el.remove());
+      isAnimating = false;
+    }
+
     function onModeChange() {
       levelSelect.style.display = modeSelect.value === 'ai' ? 'block' : 'none';
       resetGame();
@@ -388,6 +418,7 @@
 
     function initBoard() {
       clearAIThinking();
+      clearMovingClones();
       board = [
         ['bR','bN','bB','bQ','bK','bB','bN','bR'],
         ['bP','bP','bP','bP','bP','bP','bP','bP'],
@@ -415,12 +446,26 @@
     }
 
     function flipBoard() {
+      if (isAnimating) return;
       flipped = !flipped;
       render();
     }
 
     function inBounds(r, c) {
       return r >= 0 && r < 8 && c >= 0 && c < 8;
+    }
+
+    function getSquareCoords(r, c) {
+      const size = boardContainer.clientWidth / 8;
+      const vr = flipped ? 7 - r : r;
+      const vc = flipped ? 7 - c : c;
+      return { x: vc * size, y: vr * size, size };
+    }
+
+    function getSquareElement(r, c) {
+      const vr = flipped ? 7 - r : r;
+      const vc = flipped ? 7 - c : c;
+      return boardEl.children[vr * 8 + vc];
     }
 
     function getRawMoves(b, r, c, castleRights) {
@@ -590,7 +635,6 @@
         thinkTime = 5000; // Sulit: 5 detik
       }
 
-
       updateStatus();
 
       aiTimeout = setTimeout(() => {
@@ -602,50 +646,102 @@
       }, thinkTime);
     }
 
-    function executeMove(from, to, promoPiece = null) {
-      history.push({
-        board: cloneBoard(board),
-        turn,
-        castling: { ...castling },
-        lastMove
+    function animatePieceSlide(pieceCode, from, to) {
+      const start = getSquareCoords(from.r, from.c);
+      const end = getSquareCoords(to.r, to.c);
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+
+      const el = document.createElement('div');
+      el.className = 'moving-piece ' + (pieceCode[0] === 'w' ? 'white' : 'black');
+      el.textContent = PIECES[pieceCode];
+      el.style.width = start.size + 'px';
+      el.style.height = start.size + 'px';
+      el.style.left = start.x + 'px';
+      el.style.top = start.y + 'px';
+      el.style.transform = 'translate3d(0, 0, 0) scale(1.04)';
+      boardContainer.appendChild(el);
+
+      const srcSq = getSquareElement(from.r, from.c);
+      if (srcSq) {
+        const srcPiece = srcSq.querySelector('.piece');
+        if (srcPiece) srcPiece.style.visibility = 'hidden';
+      }
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          el.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(1)`;
+        });
       });
 
-      const isCapture = board[to.r][to.c] !== null;
-      const p = board[from.r][from.c];
-      if (p === 'wK') { castling.wK = false; castling.wQ = false; }
-      if (p === 'bK') { castling.bK = false; castling.bQ = false; }
-      if (from.r === 7 && from.c === 0) castling.wQ = false;
-      if (from.r === 7 && from.c === 7) castling.wK = false;
-      if (from.r === 0 && from.c === 0) castling.bQ = false;
-      if (from.r === 0 && from.c === 7) castling.bK = false;
+      return el;
+    }
 
-      applyMoveToBoard(board, from, to, promoPiece);
-      lastMove = { from, to };
-      turn = turn === 'w' ? 'b' : 'w';
-      selected = null;
-      legalMoves = [];
+    function executeMove(from, to, promoPiece = null) {
+      const movingPiece = board[from.r][from.c];
+      if (!movingPiece) return;
 
-      render();
-      const status = updateStatus();
+      isAnimating = true;
+      const clones = [];
 
-      if (status === 'checkmate') {
-        playSound('checkmate');
-      } else if (status === 'check') {
-        playSound('check');
-      } else if (isCapture) {
-        playSound('capture');
-      } else {
-        playSound('move');
+      boardEl.querySelectorAll('.hint-dot, .hint-capture').forEach(el => el.remove());
+
+      clones.push(animatePieceSlide(movingPiece, from, to));
+
+      if (to.castle === 'K') {
+        clones.push(animatePieceSlide(board[from.r][7], { r: from.r, c: 7 }, { r: from.r, c: 5 }));
+      } else if (to.castle === 'Q') {
+        clones.push(animatePieceSlide(board[from.r][0], { r: from.r, c: 0 }, { r: from.r, c: 3 }));
       }
 
-      if (!gameOver && modeSelect.value === 'ai' && turn === 'b') {
-        scheduleAIMove();
-      }
+      setTimeout(() => {
+        clones.forEach(c => c.remove());
+        isAnimating = false;
+
+        history.push({
+          board: cloneBoard(board),
+          turn,
+          castling: { ...castling },
+          lastMove
+        });
+
+        const isCapture = board[to.r][to.c] !== null;
+        const p = board[from.r][from.c];
+        if (p === 'wK') { castling.wK = false; castling.wQ = false; }
+        if (p === 'bK') { castling.bK = false; castling.bQ = false; }
+        if (from.r === 7 && from.c === 0) castling.wQ = false;
+        if (from.r === 7 && from.c === 7) castling.wK = false;
+        if (from.r === 0 && from.c === 0) castling.bQ = false;
+        if (from.r === 0 && from.c === 7) castling.bK = false;
+
+        applyMoveToBoard(board, from, to, promoPiece);
+        lastMove = { from, to };
+        turn = turn === 'w' ? 'b' : 'w';
+        selected = null;
+        legalMoves = [];
+
+        render();
+        const status = updateStatus();
+
+        if (status === 'checkmate') {
+          playSound('checkmate');
+        } else if (status === 'check') {
+          playSound('check');
+        } else if (isCapture) {
+          playSound('capture');
+        } else {
+          playSound('move');
+        }
+
+        if (!gameOver && modeSelect.value === 'ai' && turn === 'b') {
+          scheduleAIMove();
+        }
+      }, 520);
     }
 
     function handleSquareClick(r, c) {
       initAudio();
-      if (gameOver || pendingPromo || isAIThinking) return;
+      if (gameOver || pendingPromo || isAIThinking || isAnimating) return;
       if (modeSelect.value === 'ai' && turn === 'b') return;
 
       const move = legalMoves.find(m => m.r === r && m.c === c);
@@ -689,7 +785,7 @@
     }
 
     function undoMove() {
-      if (history.length === 0) return;
+      if (history.length === 0 || isAnimating) return;
       const wasThinking = isAIThinking;
       clearAIThinking();
 
