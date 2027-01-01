@@ -102,6 +102,37 @@
       to { opacity: 1; }
     }
 
+    .clock-panel {
+      width: 100%;
+      max-width: 480px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 0 0 12px;
+    }
+    .clock-card {
+      background: #202a35;
+      border: 1px solid #344454;
+      border-radius: 10px;
+      padding: 9px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .clock-card small { color: #aebdcc; font-weight: 700; letter-spacing: .06em; }
+    .clock-card strong { font-variant-numeric: tabular-nums; font-size: 1.35rem; }
+    .clock-card.active { border-color: #4caf50; box-shadow: inset 0 0 0 1px #4caf50; }
+    .clock-card.low strong { color: #ff6b6b; }
+    .time-control {
+      grid-column: 1 / -1;
+      color: #bdbdbd;
+      font-size: .8rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .time-control select { flex: 1; padding: 7px; }
+
     .board-container {
       width: 100%;
       max-width: 480px;
@@ -276,6 +307,7 @@
         <option value="1">Mudah</option>
         <option value="2" selected>Sedang</option>
         <option value="3">Sulit</option>
+        <option value="4">Sangat Sulit</option>
       </select>
     </div>
   </div>
@@ -286,6 +318,19 @@
       <span id="statusText">Giliran: Putih</span>
     </div>
     <span id="checkText" style="color: #ff5252;"></span>
+  </div>
+
+  <div class="clock-panel" aria-label="Jam permainan">
+    <div class="clock-card"><small>PUTIH</small><strong id="whiteClock">30:00</strong></div>
+    <div class="clock-card"><small>HITAM / AI</small><strong id="blackClock">30:00</strong></div>
+    <label class="time-control">Waktu:
+      <select id="timeSelect" onchange="resetGame()">
+        <option value="600">10 menit + 5 dtk</option>
+        <option value="900">15 menit + 10 dtk</option>
+        <option value="1800" selected>30 menit + 10 dtk</option>
+        <option value="3600">60 menit + 15 dtk</option>
+      </select>
+    </label>
   </div>
 
   <div class="board-container">
@@ -315,6 +360,70 @@
 
     const PIECE_VALUES = { P: 100, N: 320, B: 330, R: 500, Q: 900, K: 20000 };
 
+    // Piece-Square Tables (dari sudut pandang Putih; dibalik secara otomatis untuk Hitam)
+    const PST = {
+      P: [
+        [0,  0,  0,  0,  0,  0,  0,  0],
+        [50, 50, 50, 50, 50, 50, 50, 50],
+        [10, 10, 20, 30, 30, 20, 10, 10],
+        [5,  5, 10, 25, 25, 10,  5,  5],
+        [0,  0,  0, 20, 20,  0,  0,  0],
+        [5, -5,-10,  0,  0,-10, -5,  5],
+        [5, 10, 10,-20,-20, 10, 10,  5],
+        [0,  0,  0,  0,  0,  0,  0,  0]
+      ],
+      N: [
+        [-50,-40,-30,-30,-30,-30,-40,-50],
+        [-40,-20,  0,  0,  0,  0,-20,-40],
+        [-30,  0, 10, 15, 15, 10,  0,-30],
+        [-30,  5, 15, 20, 20, 15,  5,-30],
+        [-30,  0, 15, 20, 20, 15,  0,-30],
+        [-30,  5, 10, 15, 15, 10,  5,-30],
+        [-40,-20,  0,  5,  5,  0,-20,-40],
+        [-50,-40,-30,-30,-30,-30,-40,-50]
+      ],
+      B: [
+        [-20,-10,-10,-10,-10,-10,-10,-20],
+        [-10,  0,  0,  0,  0,  0,  0,-10],
+        [-10,  0,  5, 10, 10,  5,  0,-10],
+        [-10,  5,  5, 10, 10,  5,  5,-10],
+        [-10,  0, 10, 10, 10, 10,  0,-10],
+        [-10, 10, 10, 10, 10, 10, 10,-10],
+        [-10,  5,  0,  0,  0,  0,  5,-10],
+        [-20,-10,-10,-10,-10,-10,-10,-20]
+      ],
+      R: [
+        [0,  0,  0,  0,  0,  0,  0,  0],
+        [5, 10, 10, 10, 10, 10, 10,  5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [0,  0,  0,  5,  5,  0,  0,  0]
+      ],
+      Q: [
+        [-20,-10,-10, -5, -5,-10,-10,-20],
+        [-10,  0,  0,  0,  0,  0,  0,-10],
+        [-10,  0,  5,  5,  5,  5,  0,-10],
+        [-5,  0,  5,  5,  5,  5,  0, -5],
+        [0,  0,  5,  5,  5,  5,  0, -5],
+        [-10,  5,  5,  5,  5,  5,  0,-10],
+        [-10,  0,  5,  0,  0,  0,  0,-10],
+        [-20,-10,-10, -5, -5,-10,-10,-20]
+      ],
+      K: [
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-20,-30,-30,-40,-40,-30,-30,-20],
+        [-10,-20,-20,-20,-20,-20,-20,-10],
+        [20, 20,  0,  0,  0,  0, 20, 20],
+        [20, 30, 10,  0,  0, 10, 30, 20]
+      ]
+    };
+
     let board = [];
     let turn = 'w';
     let selected = null;
@@ -327,6 +436,15 @@
     let pendingPromo = null;
     let soundEnabled = true;
     let audioCtx = null;
+
+    // Jam catur: waktu dasar dipilih pengguna, bonus 10 detik setiap langkah.
+    let clockBase = 1800;
+    let clockIncrement = 10;
+    let clocks = { w: clockBase, b: clockBase };
+    let clockRunning = false;
+    let clockLastTick = 0;
+    let clockInterval = null;
+    let clockFlagged = false;
 
     // Variabel untuk jeda berpikir AI & animasi
     let aiTimeout = null;
@@ -341,6 +459,9 @@
     const modeSelect = document.getElementById('modeSelect');
     const levelSelect = document.getElementById('levelSelect');
     const soundBtn = document.getElementById('soundBtn');
+    const whiteClockEl = document.getElementById('whiteClock');
+    const blackClockEl = document.getElementById('blackClock');
+    const timeSelect = document.getElementById('timeSelect');
 
     // === SISTEM SUARA (Web Audio API) ===
     function initAudio() {
@@ -398,6 +519,64 @@
       if (soundEnabled) playSound('move');
     }
 
+    function formatClock(seconds) {
+      const safe = Math.max(0, Math.ceil(seconds));
+      return Math.floor(safe / 60) + ':' + String(safe % 60).padStart(2, '0');
+    }
+
+    function renderClocks() {
+      whiteClockEl.textContent = formatClock(clocks.w);
+      blackClockEl.textContent = formatClock(clocks.b);
+      whiteClockEl.parentElement.classList.toggle('active', clockRunning && turn === 'w' && !gameOver);
+      blackClockEl.parentElement.classList.toggle('active', clockRunning && turn === 'b' && !gameOver);
+      whiteClockEl.parentElement.classList.toggle('low', clocks.w <= 60);
+      blackClockEl.parentElement.classList.toggle('low', clocks.b <= 60);
+    }
+
+    function stopClock() {
+      clockRunning = false;
+      if (clockInterval) clearInterval(clockInterval);
+      clockInterval = null;
+      renderClocks();
+    }
+
+    function tickClock() {
+      if (!clockRunning || gameOver || clockFlagged) return;
+      const now = Date.now();
+      if (clockLastTick) clocks[turn] -= (now - clockLastTick) / 1000;
+      clockLastTick = now;
+      if (clocks[turn] <= 0) {
+        clocks[turn] = 0;
+        clockFlagged = true;
+        stopClock();
+        gameOver = true;
+        statusText.textContent = turn === 'w' ? 'WAKTU HABIS — HITAM MENANG' : 'WAKTU HABIS — PUTIH MENANG';
+        checkText.textContent = 'FLAG FALL';
+        renderClocks();
+        return;
+      }
+      renderClocks();
+    }
+
+    function startClock() {
+      if (clockRunning || gameOver) return;
+      clockRunning = true;
+      clockLastTick = Date.now();
+      if (!clockInterval) clockInterval = setInterval(tickClock, 250);
+      renderClocks();
+    }
+
+    function switchClockAfterMove(mover) {
+      if (clockRunning && !clockFlagged) {
+        // Hitung waktu hingga langkah selesai, lalu berikan increment.
+        tickClock();
+        if (clockFlagged) return;
+        clocks[mover] += clockIncrement;
+        clockLastTick = Date.now();
+      }
+      renderClocks();
+    }
+
     function clearAIThinking() {
       if (aiTimeout) {
         clearTimeout(aiTimeout);
@@ -436,8 +615,14 @@
       lastMove = null;
       gameOver = false;
       castling = { wK: true, wQ: true, bK: true, bQ: true };
+      clockBase = parseInt(timeSelect.value, 10) || 1800;
+      clockIncrement = clockBase >= 3600 ? 15 : clockBase >= 900 ? 10 : 5;
+      clocks = { w: clockBase, b: clockBase };
+      clockFlagged = false;
+      stopClock();
       render();
       updateStatus();
+      renderClocks();
     }
 
     function resetGame() {
@@ -626,13 +811,15 @@
 
       // Durasi jeda berpikir sesuai level (dalam milidetik)
       const level = parseInt(levelSelect.value, 10);
-      let thinkTime = 3000;
+      let thinkTime = 900;
       if (level === 1) {
-        thinkTime = 3000; // Mudah: 3 detik
+        thinkTime = 700;
       } else if (level === 2) {
-        thinkTime = 4000; // Sedang: 4 detik
+        thinkTime = 1100;
+      } else if (level === 3) {
+        thinkTime = 1600;
       } else {
-        thinkTime = 5000; // Sulit: 5 detik
+        thinkTime = 2200; // Mode ekstrem: jeda visual + pencarian lebih dalam.
       }
 
       updateStatus();
@@ -705,6 +892,8 @@
           lastMove
         });
 
+        const mover = turn;
+        if (!clockRunning && history.length === 1) startClock();
         const isCapture = board[to.r][to.c] !== null;
         const p = board[from.r][from.c];
         if (p === 'wK') { castling.wK = false; castling.wQ = false; }
@@ -716,12 +905,15 @@
 
         applyMoveToBoard(board, from, to, promoPiece);
         lastMove = { from, to };
+        switchClockAfterMove(mover);
         turn = turn === 'w' ? 'b' : 'w';
         selected = null;
         legalMoves = [];
 
         render();
         const status = updateStatus();
+        if (gameOver) stopClock();
+        renderClocks();
 
         if (status === 'checkmate') {
           playSound('checkmate');
@@ -802,8 +994,11 @@
         selected = null;
         legalMoves = [];
         gameOver = false;
+        clockFlagged = false;
         render();
         updateStatus();
+        renderClocks();
+        if (history.length > 0 && !clockRunning) startClock();
       }
     }
 
@@ -814,22 +1009,101 @@
         for (let c = 0; c < 8; c++) {
           const p = b[r][c];
           if (!p) continue;
-          const val = PIECE_VALUES[p[1]];
-          const centerBonus = (3.5 - Math.abs(3.5 - r)) * 4 + (3.5 - Math.abs(3.5 - c)) * 4;
-          const total = val + (p[1] === 'K' ? 0 : centerBonus);
-          score += p[0] === 'b' ? total : -total;
+          const color = p[0];
+          const type = p[1];
+          const val = PIECE_VALUES[type];
+          const pstRow = color === 'w' ? r : 7 - r;
+          const posBonus = PST[type] ? PST[type][pstRow][c] : 0;
+          const total = val + posBonus;
+          score += color === 'b' ? total : -total;
         }
       }
       return score;
     }
 
-    function minimax(b, depth, alpha, beta, isMax) {
-      if (depth === 0) return evaluateBoard(b);
+    // Mengurutkan langkah agar alpha-beta pruning jauh lebih cepat (MVV-LVA + promosi)
+    function orderMoves(b, moves) {
+      return moves.sort((a, bMove) => {
+        const scoreMove = (m) => {
+          let s = 0;
+          const victim = b[m.to.r][m.to.c];
+          const attacker = b[m.from.r][m.from.c];
+          if (victim) {
+            s += 10 * PIECE_VALUES[victim[1]] - PIECE_VALUES[attacker[1]];
+          }
+          if (attacker[1] === 'P' && (m.to.r === 0 || m.to.r === 7)) {
+            s += 900;
+          }
+          if (m.to.castle) s += 60;
+          return s;
+        };
+        return scoreMove(bMove) - scoreMove(a);
+      });
+    }
+
+    // Quiescence Search: lanjutkan menghitung langkah makan agar tidak blunder di akhir kedalaman
+    function quiescence(b, alpha, beta, isMax, qDepth = 3) {
+      const standPat = evaluateBoard(b);
+      if (qDepth === 0) return standPat;
+
+      if (isMax) {
+        if (standPat >= beta) return beta;
+        if (standPat > alpha) alpha = standPat;
+      } else {
+        if (standPat <= alpha) return alpha;
+        if (standPat < beta) beta = standPat;
+      }
+
       const color = isMax ? 'b' : 'w';
-      const moves = getAllLegalMovesForBoard(b, color, null);
+      const allMoves = getAllLegalMovesForBoard(b, color, null);
+      const tacticalMoves = orderMoves(b, allMoves.filter(m =>
+        b[m.to.r][m.to.c] !== null ||
+        (b[m.from.r][m.from.c][1] === 'P' && (m.to.r === 0 || m.to.r === 7))
+      ));
+
+      if (tacticalMoves.length === 0) return standPat;
+
+      if (isMax) {
+        for (const m of tacticalMoves) {
+          const test = cloneBoard(b);
+          const isPromo = test[m.from.r][m.from.c][1] === 'P' && m.to.r === 7;
+          applyMoveToBoard(test, m.from, m.to, isPromo ? 'Q' : null);
+          const score = quiescence(test, alpha, beta, false, qDepth - 1);
+          if (score >= beta) return beta;
+          if (score > alpha) alpha = score;
+        }
+        return alpha;
+      } else {
+        for (const m of tacticalMoves) {
+          const test = cloneBoard(b);
+          const isPromo = test[m.from.r][m.from.c][1] === 'P' && m.to.r === 0;
+          applyMoveToBoard(test, m.from, m.to, isPromo ? 'Q' : null);
+          const score = quiescence(test, alpha, beta, true, qDepth - 1);
+          if (score <= alpha) return alpha;
+          if (score < beta) beta = score;
+        }
+        return beta;
+      }
+    }
+
+    let searchDeadline = 0;
+    let searchNodes = 0;
+    const SEARCH_ABORT = { searchAbort: true };
+
+    function minimax(b, depth, alpha, beta, isMax, useQuiescence = false) {
+      if ((++searchNodes & 1023) === 0 && Date.now() > searchDeadline) throw SEARCH_ABORT;
+      if (depth === 0) {
+        return useQuiescence ? quiescence(b, alpha, beta, isMax, 2) : evaluateBoard(b);
+      }
+      const color = isMax ? 'b' : 'w';
+      let moves = getAllLegalMovesForBoard(b, color, null);
       if (moves.length === 0) {
         if (isInCheck(b, color)) return isMax ? -99999 - depth : 99999 + depth;
         return 0;
+      }
+
+      if (useQuiescence) {
+        moves = orderMoves(b, moves);
       }
 
       if (isMax) {
@@ -838,7 +1112,7 @@
           const test = cloneBoard(b);
           const isPromo = test[m.from.r][m.from.c][1] === 'P' && m.to.r === 7;
           applyMoveToBoard(test, m.from, m.to, isPromo ? 'Q' : null);
-          const ev = minimax(test, depth - 1, alpha, beta, false);
+          const ev = minimax(test, depth - 1, alpha, beta, false, useQuiescence);
           maxEval = Math.max(maxEval, ev);
           alpha = Math.max(alpha, ev);
           if (beta <= alpha) break;
@@ -850,7 +1124,7 @@
           const test = cloneBoard(b);
           const isPromo = test[m.from.r][m.from.c][1] === 'P' && m.to.r === 0;
           applyMoveToBoard(test, m.from, m.to, isPromo ? 'Q' : null);
-          const ev = minimax(test, depth - 1, alpha, beta, true);
+          const ev = minimax(test, depth - 1, alpha, beta, true, useQuiescence);
           minEval = Math.min(minEval, ev);
           beta = Math.min(beta, ev);
           if (beta <= alpha) break;
@@ -861,7 +1135,7 @@
 
     function makeAIMove() {
       const level = parseInt(levelSelect.value, 10);
-      const moves = getAllLegalMovesForBoard(board, 'b', castling);
+      let moves = getAllLegalMovesForBoard(board, 'b', castling);
       if (moves.length === 0) return;
 
       let chosen;
@@ -889,18 +1163,59 @@
           else if (score === bestScore) { bestMoves.push(m); }
         });
         chosen = bestMoves[Math.floor(Math.random() * bestMoves.length)];
-      } else {
+      } else if (level === 3) {
         let bestScore = -Infinity;
         let bestMoves = [];
         moves.forEach(m => {
           const test = cloneBoard(board);
           const isPromo = board[m.from.r][m.from.c][1] === 'P' && m.to.r === 7;
           applyMoveToBoard(test, m.from, m.to, isPromo ? 'Q' : null);
-          const score = minimax(test, 1, -Infinity, Infinity, false) + Math.random() * 5;
+          const score = minimax(test, 1, -Infinity, Infinity, false, false) + Math.random() * 5;
           if (score > bestScore) { bestScore = score; bestMoves = [m]; }
           else if (score === bestScore) { bestMoves.push(m); }
         });
         chosen = bestMoves[Math.floor(Math.random() * bestMoves.length)];
+      } else {
+        // Level 4: Extreme — iterative deepening, alpha-beta, move ordering,
+        // quiescence search, dan batas waktu agar browser tidak terkunci terlalu lama.
+        moves = orderMoves(board, moves);
+        let bestCompletedMove = moves[0];
+        searchNodes = 0;
+        searchDeadline = Date.now() + 9000; // Maksimal sekitar 9 detik analisis AI.
+        for (let depth = 1; depth <= 5; depth++) {
+          let iterationBest = null;
+          let bestScore = -Infinity;
+          let alpha = -Infinity;
+          try {
+            for (const m of moves) {
+              if (Date.now() > searchDeadline) throw SEARCH_ABORT;
+              const test = cloneBoard(board);
+              const isPromo = board[m.from.r][m.from.c][1] === 'P' && m.to.r === 7;
+              applyMoveToBoard(test, m.from, m.to, isPromo ? 'Q' : null);
+              const score = minimax(test, depth - 1, alpha, Infinity, false, true);
+              if (score > bestScore) {
+                bestScore = score;
+                iterationBest = m;
+              }
+              alpha = Math.max(alpha, bestScore);
+            }
+            if (iterationBest) bestCompletedMove = iterationBest;
+            // Prioritaskan langkah terbaik dari iterasi sebelumnya.
+            moves = orderMoves(board, moves);
+            const bestIndex = moves.findIndex(m =>
+              m.from.r === bestCompletedMove.from.r &&
+              m.from.c === bestCompletedMove.from.c &&
+              m.to.r === bestCompletedMove.to.r &&
+              m.to.c === bestCompletedMove.to.c
+            );
+            if (bestIndex > 0) moves.unshift(moves.splice(bestIndex, 1)[0]);
+          } catch (err) {
+            if (err !== SEARCH_ABORT) throw err;
+            break;
+          }
+        }
+        chosen = bestCompletedMove;
+        console.info('Extreme AI search:', searchNodes, 'nodes');
       }
 
       const isPromo = board[chosen.from.r][chosen.from.c][1] === 'P' && chosen.to.r === 7;
@@ -919,11 +1234,13 @@
           statusText.textContent = turn === 'w' ? 'SKAKMAT! Hitam Menang' : 'SKAKMAT! Putih Menang';
           checkText.className = '';
           checkText.textContent = 'GAME OVER';
+          stopClock();
           return 'checkmate';
         } else {
           statusText.textContent = 'REMIS (Stalemate)';
           checkText.className = '';
           checkText.textContent = '';
+          stopClock();
           return 'stalemate';
         }
       } else if (isAIThinking) {
